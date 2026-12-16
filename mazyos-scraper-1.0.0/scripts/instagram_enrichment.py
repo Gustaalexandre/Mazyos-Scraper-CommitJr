@@ -1,9 +1,15 @@
 import json
 import sys
+import re
 import urllib.request
+import urllib.error
 from urllib.parse import urlparse
+from getpass import getpass
 
 BASE_URL = "http://localhost:8080/api/v1/jobs"
+SERPER_URL = "https://google.serper.dev/search"
+
+LIMITE_TESTE = 5
 
 
 def buscar_empresas(job_id):
@@ -14,12 +20,62 @@ def buscar_empresas(job_id):
 
 
 def identificar_instagram(website):
-    dominio = urlparse(website or "").hostname or ""
+    url = urlparse(website or "")
+    dominio = url.hostname or ""
 
-    if dominio == "instagram.com" or dominio.endswith(".instagram.com"):
-        return website
+    if dominio not in ("instagram.com", "www.instagram.com"):
+        return None
 
-    return None
+    caminho = url.path.strip("/")
+
+    if not re.fullmatch(r"[a-zA-Z0-9_.]{1,30}", caminho):
+        return None
+
+    ignorados = {
+        "p", "reel", "reels", "stories",
+        "explore", "accounts", "direct", "tv"
+    }
+
+    if caminho.lower() in ignorados:
+        return None
+
+    return f"https://www.instagram.com/{caminho}/"
+
+
+def pesquisar_instagram(nome, cidade, api_key):
+    consulta = f'site:instagram.com "{nome}" "{cidade}"'
+
+    dados = {
+        "q": consulta,
+        "gl": "br",
+        "hl": "pt-br"
+    }
+
+    headers = {
+        "X-API-KEY": api_key,
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+    }
+
+    requisicao = urllib.request.Request(
+        SERPER_URL,
+        data=json.dumps(dados).encode("utf-8"),
+        headers=headers,
+        method="POST"
+    )
+
+    with urllib.request.urlopen(requisicao, timeout=30) as resposta:
+        resultado = json.load(resposta)
+
+    candidatos = []
+
+    for item in resultado.get("organic", []):
+        perfil = identificar_instagram(item.get("link"))
+
+        if perfil and perfil not in candidatos:
+            candidatos.append(perfil)
+
+    return candidatos
 
 
 def main():
@@ -30,21 +86,59 @@ def main():
     job_id = sys.argv[1]
     empresas = buscar_empresas(job_id)
 
+    api_key = getpass("Informe sua API Key da Serper: ").strip()
+
+    if not api_key:
+        print("API Key não informada.")
+        return
+
+    consultas = 0
     encontrados = 0
 
+    print(f"\nTotal de empresas: {len(empresas)}")
+    print(f"Limite de consultas externas: {LIMITE_TESTE}")
+
     for empresa in empresas:
-        nome = empresa.get("title")
-        website = empresa.get("website")
+        nome = empresa.get("title", "")
+        cidade = empresa.get("city", "")
+        website = empresa.get("website", "")
 
         instagram = identificar_instagram(website)
 
         if instagram:
-            encontrados += 1
-            print(f"{nome}: {instagram}")
+            print(f"\nEmpresa: {nome}")
+            print(f"Instagram original: {instagram}")
+            continue
 
-    print(f"\nTotal de empresas: {len(empresas)}")
-    print(f"Instagram identificado: {encontrados}")
-    print(f"Instagram a investigar: {len(empresas) - encontrados}")
+        if consultas >= LIMITE_TESTE:
+            continue
+
+        print(f"\nPesquisando: {nome}")
+
+        consultas += 1
+
+        try:
+            candidatos = pesquisar_instagram(
+                nome,
+                cidade,
+                api_key
+            )
+
+            if candidatos:
+                encontrados += 1
+
+                for perfil in candidatos:
+                    print(f"Perfil candidato: {perfil}")
+            else:
+                print("Nenhum perfil candidato encontrado.")
+
+        except urllib.error.URLError as erro:
+            print(f"Erro na consulta: {erro}")
+            break
+
+    print("\n--- RESUMO ---")
+    print(f"Consultas externas realizadas: {consultas}")
+    print(f"Empresas com perfis candidatos: {encontrados}")
 
 
 if __name__ == "__main__":
