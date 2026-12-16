@@ -42,8 +42,15 @@ def identificar_instagram(website):
     return f"https://www.instagram.com/{caminho}/"
 
 
+def normalizar_nome(nome):
+    nome = nome.split("|")[0]
+    return nome.strip()
+
+
 def pesquisar_instagram(nome, cidade, api_key):
-    consulta = f'site:instagram.com "{nome}" "{cidade}"'
+    nome = normalizar_nome(nome)
+
+    consulta = f'site:instagram.com "{nome}" {cidade}'
 
     dados = {
         "q": consulta,
