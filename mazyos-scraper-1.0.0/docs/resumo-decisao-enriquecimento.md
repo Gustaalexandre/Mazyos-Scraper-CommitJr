@@ -1,10 +1,10 @@
 
 # Resumo de Decisão — Enriquecimento de Leads
 
-**Projeto:** MazyOS Scraper — Commit Jr.  
-**Responsável:** Luiz Henrique Santos Dias  
-**Data:** 17/12/2026  
-**Branch:** `feat/lead-enrichment`
+- **Projeto:** MazyOS Scraper — Commit Jr.
+- **Responsável:** Luiz Henrique Santos Dias
+- **Data:** 17/12/2026
+- **Branch:** `feat/lead-enrichment`
 
 ---
 
