@@ -11,7 +11,12 @@ from datetime import datetime
 BASE_URL = "http://localhost:8080/api/v1/jobs"
 SERPER_URL = "https://google.serper.dev/search"
 
-LIMITE_TESTE = 5
+LIMITE_TESTE = 32
+
+METRICAS_SERPER = {
+    "chamadas": 0,
+    "creditos": 0
+}
 
 
 def buscar_empresas(job_id):
@@ -69,10 +74,14 @@ def consultar_serper(consulta, api_key):
         method="POST"
     )
 
+    METRICAS_SERPER["chamadas"] += 1
+
     with urllib.request.urlopen(
         requisicao, timeout=30
     ) as resposta:
         resultado = json.load(resposta)
+
+    METRICAS_SERPER["creditos"] += resultado.get("credits", 0) or 0
 
     candidatos = []
 
@@ -115,6 +124,29 @@ def main():
     job_id = sys.argv[1]
     empresas = buscar_empresas(job_id)
 
+    # Carregar os resultados anteriores
+    arquivo_anterior = (
+        Path.home()
+        / "MazyOS-testes"
+        / "leads_instagram_20261217-160704.json"
+    )
+
+    resultados_anteriores = {}
+
+    if not arquivo_anterior.exists():
+        print("Arquivo de resultados anteriores não encontrado.")
+        return
+
+    with arquivo_anterior.open("r", encoding="utf-8") as arquivo:
+        dados_anteriores = json.load(arquivo)
+
+    resultados_anteriores = {
+        empresa["link"]: empresa
+        for empresa in dados_anteriores
+        if empresa.get("link")
+    }
+
+    # Solicitar a credencial da Serper
     api_key = getpass(
         "Informe sua API Key da Serper: "
     ).strip()
@@ -124,6 +156,7 @@ def main():
         return
 
     consultas = 0
+    reaproveitados = 0
     encontrou_erro = False
     empresas_enriquecidas = []
 
@@ -145,6 +178,15 @@ def main():
 
         instagram = identificar_instagram(website)
 
+        resultado_anterior = resultados_anteriores.get(
+            empresa.get("link"), {}
+        )
+
+        enriquecimento_anterior = resultado_anterior.get(
+            "instagram_enrichment", {}
+        )
+
+        # 1. Verificar Instagram nos dados originais
         if instagram:
             enriquecimento = {
                 "source": "scraper",
@@ -155,6 +197,25 @@ def main():
             print(f"\nEmpresa: {nome}")
             print(f"Instagram original: {instagram}")
 
+        # 2. Reaproveitar resultados anteriores
+        elif (
+            enriquecimento_anterior.get("status")
+            == "pending_validation"
+            and resultado_anterior.get("title") == nome
+            and resultado_anterior.get("city") == cidade
+            and enriquecimento_anterior.get("candidates")
+        ):
+            enriquecimento = enriquecimento_anterior.copy()
+
+            reaproveitados += 1
+
+            print(f"\nEmpresa: {nome}")
+            print("Resultado anterior reaproveitado.")
+
+            for perfil in enriquecimento["candidates"]:
+                print(f"Perfil candidato: {perfil}")
+
+        # 3. Pesquisar empresas restantes pela Serper
         elif consultas < LIMITE_TESTE and not encontrou_erro:
             consultas += 1
 
@@ -172,7 +233,9 @@ def main():
                 enriquecimento["candidates"] = candidatos
 
                 if candidatos:
-                    enriquecimento["status"] = "pending_validation"
+                    enriquecimento["status"] = (
+                        "pending_validation"
+                    )
 
                     for perfil in candidatos:
                         print(f"Perfil candidato: {perfil}")
@@ -184,8 +247,10 @@ def main():
             except urllib.error.URLError as erro:
                 enriquecimento["status"] = "error"
                 encontrou_erro = True
+
                 print(f"Erro na consulta: {erro}")
 
+        # 4. Preservar os dados originais e adicionar enriquecimento
         empresa_enriquecida["instagram_enrichment"] = (
             enriquecimento
         )
@@ -194,6 +259,7 @@ def main():
             empresa_enriquecida
         )
 
+    # 5. Exportar o JSON enriquecido
     pasta_saida = Path.home() / "MazyOS-testes"
     pasta_saida.mkdir(exist_ok=True)
 
@@ -209,9 +275,13 @@ def main():
             ensure_ascii=False
         )
 
+    # 6. Exibir resumo
     print("\n--- RESUMO ---")
     print(f"Total de empresas: {len(empresas_enriquecidas)}")
+    print(f"Resultados reaproveitados: {reaproveitados}")
     print(f"Empresas pesquisadas externamente: {consultas}")
+    print(f"Chamadas à Serper: {METRICAS_SERPER['chamadas']}")
+    print(f"Créditos informados: {METRICAS_SERPER['creditos']}")
 
     status_possiveis = [
         "original_link",
