@@ -5,6 +5,8 @@ import urllib.request
 import urllib.error
 from urllib.parse import urlparse
 from getpass import getpass
+from pathlib import Path
+from datetime import datetime
 
 BASE_URL = "http://localhost:8080/api/v1/jobs"
 SERPER_URL = "https://google.serper.dev/search"
@@ -113,59 +115,121 @@ def main():
     job_id = sys.argv[1]
     empresas = buscar_empresas(job_id)
 
-    api_key = getpass("Informe sua API Key da Serper: ").strip()
+    api_key = getpass(
+        "Informe sua API Key da Serper: "
+    ).strip()
 
     if not api_key:
         print("API Key não informada.")
         return
 
     consultas = 0
-    encontrados = 0
+    encontrou_erro = False
+    empresas_enriquecidas = []
 
     print(f"\nTotal de empresas: {len(empresas)}")
-    print(f"Limite de consultas externas: {LIMITE_TESTE}")
+    print(f"Limite de empresas pesquisadas: {LIMITE_TESTE}")
 
     for empresa in empresas:
         nome = empresa.get("title", "")
         cidade = empresa.get("city", "")
         website = empresa.get("website", "")
 
+        empresa_enriquecida = empresa.copy()
+
+        enriquecimento = {
+            "source": None,
+            "status": "not_searched",
+            "candidates": []
+        }
+
         instagram = identificar_instagram(website)
 
         if instagram:
+            enriquecimento = {
+                "source": "scraper",
+                "status": "original_link",
+                "candidates": [instagram]
+            }
+
             print(f"\nEmpresa: {nome}")
             print(f"Instagram original: {instagram}")
-            continue
 
-        if consultas >= LIMITE_TESTE:
-            continue
+        elif consultas < LIMITE_TESTE and not encontrou_erro:
+            consultas += 1
 
-        print(f"\nPesquisando: {nome}")
+            print(f"\nPesquisando: {nome}")
 
-        consultas += 1
+            enriquecimento["source"] = "serper"
 
-        try:
-            candidatos = pesquisar_instagram(
-                nome,
-                cidade,
-                api_key
-            )
+            try:
+                candidatos = pesquisar_instagram(
+                    nome,
+                    cidade,
+                    api_key
+                )
 
-            if candidatos:
-                encontrados += 1
+                enriquecimento["candidates"] = candidatos
 
-                for perfil in candidatos:
-                    print(f"Perfil candidato: {perfil}")
-            else:
-                print("Nenhum perfil candidato encontrado.")
+                if candidatos:
+                    enriquecimento["status"] = "pending_validation"
 
-        except urllib.error.URLError as erro:
-            print(f"Erro na consulta: {erro}")
-            break
+                    for perfil in candidatos:
+                        print(f"Perfil candidato: {perfil}")
+
+                else:
+                    enriquecimento["status"] = "not_found"
+                    print("Nenhum candidato encontrado.")
+
+            except urllib.error.URLError as erro:
+                enriquecimento["status"] = "error"
+                encontrou_erro = True
+                print(f"Erro na consulta: {erro}")
+
+        empresa_enriquecida["instagram_enrichment"] = (
+            enriquecimento
+        )
+
+        empresas_enriquecidas.append(
+            empresa_enriquecida
+        )
+
+    pasta_saida = Path.home() / "MazyOS-testes"
+    pasta_saida.mkdir(exist_ok=True)
+
+    data = datetime.now().strftime("%Y%m%d-%H%M%S")
+
+    arquivo = pasta_saida / f"leads_instagram_{data}.json"
+
+    with arquivo.open("w", encoding="utf-8") as saida:
+        json.dump(
+            empresas_enriquecidas,
+            saida,
+            indent=2,
+            ensure_ascii=False
+        )
 
     print("\n--- RESUMO ---")
+    print(f"Total de empresas: {len(empresas_enriquecidas)}")
     print(f"Empresas pesquisadas externamente: {consultas}")
-    print(f"Empresas com perfis candidatos: {encontrados}")
+
+    status_possiveis = [
+        "original_link",
+        "pending_validation",
+        "not_found",
+        "not_searched",
+        "error"
+    ]
+
+    for status in status_possiveis:
+        quantidade = sum(
+            empresa["instagram_enrichment"]["status"] == status
+            for empresa in empresas_enriquecidas
+        )
+
+        print(f"{status}: {quantidade}")
+
+    print(f"\nArquivo exportado: {arquivo}")
 
 
 if __name__ == "__main__":
