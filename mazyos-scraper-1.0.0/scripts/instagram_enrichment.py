@@ -47,11 +47,7 @@ def normalizar_nome(nome):
     return nome.strip()
 
 
-def pesquisar_instagram(nome, cidade, api_key):
-    nome = normalizar_nome(nome)
-
-    consulta = f'site:instagram.com "{nome}" {cidade}'
-
+def consultar_serper(consulta, api_key):
     dados = {
         "q": consulta,
         "gl": "br",
@@ -71,7 +67,9 @@ def pesquisar_instagram(nome, cidade, api_key):
         method="POST"
     )
 
-    with urllib.request.urlopen(requisicao, timeout=30) as resposta:
+    with urllib.request.urlopen(
+        requisicao, timeout=30
+    ) as resposta:
         resultado = json.load(resposta)
 
     candidatos = []
@@ -83,6 +81,28 @@ def pesquisar_instagram(nome, cidade, api_key):
             candidatos.append(perfil)
 
     return candidatos
+
+
+def pesquisar_instagram(nome, cidade, api_key):
+    nome = normalizar_nome(nome)
+
+    consultas = [
+        f'site:instagram.com "{nome}" {cidade}',
+        f'site:instagram.com {nome} {cidade}'
+    ]
+
+    for numero, consulta in enumerate(consultas, start=1):
+        print(f"Tentativa {numero}: {consulta}")
+
+        candidatos = consultar_serper(
+            consulta,
+            api_key
+        )
+
+        if candidatos:
+            return candidatos
+
+    return []
 
 
 def main():
@@ -144,7 +164,7 @@ def main():
             break
 
     print("\n--- RESUMO ---")
-    print(f"Consultas externas realizadas: {consultas}")
+    print(f"Empresas pesquisadas externamente: {consultas}")
     print(f"Empresas com perfis candidatos: {encontrados}")
 
 
